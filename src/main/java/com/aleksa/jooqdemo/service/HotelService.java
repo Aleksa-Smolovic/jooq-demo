@@ -94,7 +94,6 @@ public class HotelService {
         Field<Integer> bookingCount = countDistinct(BOOKINGS.ID).as("booking_count");
         Field<BigDecimal> revenue = sum(BOOKINGS.TOTAL_PRICE).as("revenue");
 
-
         return dslContext.select(
                         HOTELS.ID,
                         HOTELS.NAME,

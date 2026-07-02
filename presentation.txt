@@ -1,0 +1,165 @@
+Slide 1:
+
+"jOOQ is a Java library that lets you write SQL queries using a fluent, type-safe Java API.
+The key idea is that it reads your actual database schema and generates Java classes from it — so your tables, columns, and relationships
+all become strongly typed Java objects.
+ If a column doesn't exist, your code won't compile. It sits in an interesting middle ground — more control than JPA,
+  less boilerplate than raw JDBC."
+
+Slide 2:
+
+JPA works great for simple CRUD. But the moment we need a window function, a correlated subquery, or a complex aggregation —
+JPA starts to fight us. We end up writing native query strings like this:
+That string has no compile-time checks. Rename a column, and you find out at runtime.
+ jOOQ solves this — you get the full expressiveness of SQL, but everything is verified by the Java compiler."
+
+Slide 3:
+
+"Here's how jOOQ compares to what you're probably already using.
+Raw JDBC gives you full SQL control but everything is strings — column names, table names, all runtime.
+JPA reduces boilerplate but abstracts SQL away, which becomes a problem for complex queries.
+JPA Specifications — which some teams use for dynamic queries — are verbose and hard to read.
+jOOQ gives you the best of both: low boilerplate, full SQL control, and type safety throughout."
+
+Slide 4:
+
+"Let me show the same dynamic filter query written three ways. First, JPA Specification:
+It works, but it's verbose, uses string field names, and gets unreadable fast when you add more conditions. Second, native query:
+Shorter, but it's a string. No IDE support, no compile-time checks, breaks silently on schema changes. Now jOOQ:
+Readable, type-safe, and the empty conditions list simply produces no WHERE clause — no hacks needed."
+
+Slide 5:
+
+"jOOQ isn't a silver bullet and it's not trying to replace JPA everywhere.
+If your application is mostly simple CRUD with basic filters, JPA will serve you well.
+ Where jOOQ earns its place is anywhere SQL complexity is real — reporting screens, analytics, availability queries, bulk operations,
+ anything with window functions or subqueries.
+  The learning curve is low if your team knows SQL, because jOOQ essentially is SQL.
+   The investment is the code generation setup, which pays off quickly on any project with non-trivial data access needs."
+
+
+DEMO:
+
+Show: pom.xml — jOOQ dependency + Maven plugin config. Show: Flyway migration SQL. Show: generated classes in the jooq package.
+"Before we look at any queries, let me show you how jOOQ gets set up, because this is what makes it special compared to other query builders.
+jOOQ has a code generation step. You point it at your database — in our case MySQL — and it reads your schema
+ and generates Java classes that represent your tables, columns, and keys. You can see these generated classes here in the jooq package
+ — HOTELS, ROOMS, BOOKINGS — these aren't classes we wrote, jOOQ generated them from our actual database schema.
+We use Flyway to manage migrations, so the flow is: Flyway runs first and creates the schema,
+ then the jOOQ Maven plugin connects to the live database and generates these classes.
+ That's why everything is type-safe — jOOQ knows your exact column names, types, and relationships because it read them directly from the
+ database.
+The practical benefit is that if you change your schema in a migration, regenerate, and have a query referencing an old column —
+it won't compile. You catch errors at build time, not at runtime in production."
+
+DSLContext is the main entry point for building and executing SQL queries in jOOQ.
+It encapsulates the database configuration (connection, SQL dialect, settings, etc.).
+
+3. Basic SELECT — getAll() and findById() (2–3 min)
+Show: HotelService.getAll() and findById()
+"Let's start with the simplest case — fetching data. Here in getAll() you can see what a basic jOOQ select looks like.
+We call dslContext.select(), pass in the specific fields we want, chain .from(HOTELS), and then .fetch() with a mapping lambda.
+Notice that HOTELS.ID, HOTELS.NAME, HOTELS.CITY — these are all generated fields. They're not strings. If HOTELS.NAME didn't exist,
+ this wouldn't compile.
+In findById() we add a .where() clause and use fetchOptional() instead of fetch(), which returns a Java Optional —
+ so we get proper null safety without any extra boilerplate.
+One thing worth noting is the manual mapping lambda — record.get(HOTELS.NAME)
+ and so on. This gives you full explicit control over how the result maps to your DTO. We'll see an alternative to this shortly."
+
+ 4. fetchInto() — getRoomsByHotelId() (2 min)
+Show: RoomService.getRoomsByHotelId() and RoomDTO
+"Now let me show you the alternative to manual mapping — fetchInto(). Here in getRoomsByHotelId() instead of a lambda,
+ we just pass RoomDTO.class and jOOQ handles the mapping automatically by matching column names to field names on the class.
+This is much less code, and for straightforward queries it works great.
+ The tradeoff is that RoomDTO needs to be a regular class with a no-arg constructor — so a Lombok @Data class rather than a record
+  — and if a column name doesn't match the field name exactly,
+  the mapping silently gives you null.
+   So for simple queries, fetchInto() is great. For complex queries with aliases or computed fields, explicit mapping gives you
+   more control and predictability."
+
+5. INSERT with .returning() — create() (2 min)
+Show: HotelService.create()
+"For inserts, jOOQ gives you a clean fluent API. We call insertInto(HOTELS),
+then chain .set() calls for each column we want to populate — again, all type-safe field references. No string column names.
+The interesting part here is .returning() — this tells jOOQ to return the full inserted row, including the auto-generated ID.
+ This is equivalent to INSERT ... RETURNING in SQL.
+  We then map that returned record directly into our HotelDTO, so a single call inserts the row and gives us back the created entity.
+   No need for a separate select query after the insert."
+
+6. DELETE — delete() (1 min)
+Show: HotelService.delete()
+"Delete is straightforward — deleteFrom(HOTELS), a where() clause, and execute() which returns the number of affected rows.
+ We compare that to zero to return a boolean indicating whether the row actually existed. Simple, readable,
+  and maps directly to the SQL you'd write by hand."
+
+7. Batch Insert — createRooms() (2 min)
+Show: RoomService.createRooms()
+"Now let's look at batch operations. When you need to insert multiple rows, doing it one by one means one round trip to the database per row.
+ For large lists that's a serious performance problem.
+jOOQ's batchInsert() solves this. We create a list of records using dslContext.newRecord(ROOMS) and populate each one with .set() calls.
+ Then we pass the whole list to batchInsert() and call execute() — that's a single database round trip for all the rows.
+This is a pattern you'll use a lot in real applications — seeding data, bulk imports, processing lists from external APIs.
+One thing to note is that we use .set(ROOMS.AVAILABLE, (byte) 1) — because MySQL stores boolean columns as TINYINT, jOOQ generates
+ the field as Byte, not Boolean. That's jOOQ faithfully reflecting what the database actually stores."
+
+8. JOIN + Aggregation — getHotelStats() (2–3 min)
+Show: HotelService.getHotelStats()
+"This is where jOOQ really starts to pull ahead of JPA. Here we're doing two left joins — hotels to rooms,
+ rooms to bookings — then grouping by hotel and computing three aggregates: distinct room count,
+  distinct booking count, and total revenue with SUM.
+In JPA you'd either write this as a native query string, or try to express it in JPQL — which has limited aggregation support and
+ gives you no compile-time safety. Here every part of this query is type-safe. countDistinct(ROOMS.ID), sum(BOOKINGS.TOTAL_PRICE) —
+ these are all strongly typed expressions.
+Notice we assign the aggregate fields to variables with .as() aliases, then reference those same variables in the .fetch() mapping.
+That's the clean way to handle computed columns in jOOQ."
+
+9. Subquery — findAvailableRooms() (2 min)
+Show: HotelService.findAvailableRooms()
+"Here's a real-world availability query — find all rooms that have no overlapping bookings for a given check-in and check-out date.
+The way to express this in SQL is with a WHERE NOT EXISTS subquery, and jOOQ supports this natively.
+We call .whereNotExists() and pass in a correlated subquery — selectOne().from(BOOKINGS).where(...) —
+which checks for any booking on that room where the date ranges overlap.
+The overlap condition — check_in < checkOut AND check_out > checkIn — is the standard way to detect date range overlap.
+Try expressing this cleanly and safely in JPA without falling back to a native query string.
+With jOOQ it reads almost like the SQL itself."
+
+10. Window Functions — getHotelRanking() (2 min)
+Show: HotelService.getHotelRanking()
+"Window functions are one of the most powerful SQL features, and one of the things JPA simply cannot do without native queries.
+ jOOQ supports them natively.
+Here we're using RANK() to rank hotels by their total revenue. The syntax is rank().over(orderBy(...)) —
+which maps directly to RANK() OVER (ORDER BY ...) in SQL. We group by hotel, sum up revenue, then rank the results.
+ The output is a clean leaderboard of hotels by revenue, with their rank position included.
+This kind of query would be several lines of native SQL string in a JPA repository.
+Here it's fully type-safe and part of the same fluent API you use for everything else."
+
+
+11. Dynamic Queries — searchHotels() (2 min)
+Show: HotelService.searchHotels()
+"Dynamic queries are another area where ORMs tend to get messy. When you have optional filters — maybe the user provides a city,
+maybe they don't — you end up with lots of null checks and string concatenation, or complex Specification APIs.
+jOOQ's approach is clean: build a list of Condition objects, add to it only when the filter is present,
+then pass the whole list to .where(). If the list is empty, jOOQ simply omits the WHERE clause entirely.
+ No 1=1 hacks, no string building.
+Notice the third condition — roomType — uses an EXISTS subquery to check if the hotel has at least one room of that type.
+ That's a non-trivial condition expressed cleanly and safely alongside the simple equality checks."
+
+ 12. Native MySQL Functions — getBookingDetails() (2 min)
+ Show: BookingService.getBookingDetails()
+ "jOOQ covers the SQL standard well, but sometimes you need database-specific functions that jOOQ doesn't wrap out of the box.
+ MySQL's DATEDIFF and DATE_FORMAT are good examples.
+ For these cases jOOQ gives you DSL.field() — you write the function call as a string, but use {0}, {1} as placeholders for your parameters.
+ Those parameters are bound safely — this is not string concatenation, there's no SQL injection risk.
+ You also declare the return type, so the rest of your query remains type-safe.
+ One gotcha we hit: when you alias a native field with .as('nights'), you can't fetch it back by the field reference —
+ jOOQ loses track of it. So you fetch by alias name as a string: record.get('nights', Integer.class).
+ It's a minor concession, but the rest of the query stays clean."
+
+
+ So that's jOOQ. The core idea is simple — write real SQL, but with the safety of Java's type system.
+  You get compile-time verification, great IDE support, and the full power of SQL without fighting your ORM.
+ It's not for every project — if your queries are simple and your team knows JPA well,
+  there's no reason to switch. But for data-heavy applications, reporting, or anywhere you need complex queries, jOOQ gives you a
+  much better tool for the job."
+
+https://docs.google.com/presentation/d/1NioK8V4-bkOcwqB30G-YZfnFI9MoYRFE0ty8xWOSiiQ/edit?usp=sharing
